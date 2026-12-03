@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Resultado del pago</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root { --rojo: #E2231A; --verde: #2e9e4f; --ambar: #d98a00; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: 'Segoe UI', system-ui, sans-serif; background: #fff; color: #111; }
+    .topbar { background: #1c1c1c; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--rojo); font-weight: 800; font-size: 1.4rem; }
+    .topbar span { color: #fff; font-weight: 600; margin-left: 4px; }
+    .wrap { max-width: 440px; margin: 28px auto 40px; padding: 0 16px; }
+    .rollo { height: 18px; background: #1c1c1c; border-radius: 999px; margin: 0 -14px; position: relative; z-index: 1; }
+    .ticket { background: #f9f9f9; border: 1px solid #ddd; border-radius: 0 0 14px 14px; margin: -9px 6px 0; padding: 36px 28px 32px; box-shadow: 0 4px 10px rgba(0,0,0,.08); }
+    .icono { width: 84px; height: 84px; border-radius: 50%; border: 7px solid; margin: 0 auto 14px; display: flex; align-items: center; justify-content: center; font-size: 2.6rem; font-weight: 800; }
+    .estado { text-align: center; font-size: 1.35rem; font-weight: 600; }
+    .ref { text-align: center; font-size: 1.3rem; margin: 4px 0; }
+    .fecha { text-align: center; font-size: .9rem; margin-bottom: 28px; }
+    .ok { color: var(--verde); } .bad { color: var(--rojo); } .pend { color: var(--ambar); }
+    h4 { margin: 22px 0 10px; font-size: 1rem; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; }
+    .grid small { display: block; color: #777; font-size: .8rem; margin-bottom: 2px; }
+    .grid div { font-weight: 600; font-size: .92rem; word-break: break-word; }
+    .acciones { margin-top: 36px; }
+    .correo { display: flex; gap: 10px; margin-bottom: 12px; }
+    .correo input { flex: 1; padding: 12px; border: 1px solid #bbb; border-radius: 6px; font-size: .95rem; min-width: 0; }
+    .correo button { padding: 0 22px; border: 0; border-radius: 6px; background: #e4e4e4; color: #999; font-weight: 700; }
+    .imprimir { width: 100%; padding: 13px; border: 0; border-radius: 6px; background: #000; color: #fff; font-weight: 700; font-size: 1rem; cursor: pointer; }
+    .volver { display: block; text-align: center; margin-top: 18px; color: var(--rojo); font-weight: 600; text-decoration: none; }
+    @media print { .acciones, .topbar, .volver { display: none; } }
+  </style>
+</head>
+<body>
+  <div class="topbar">TiendaPay<span>checkout</span></div>
+
+  <div class="wrap">
+    <div class="rollo"></div>
+    <div class="ticket" id="ticket">
+      <div class="estado" id="estado">Consultando transacción...</div>
+    </div>
+
+    <div class="acciones">
+      <button class="imprimir" onclick="window.print()">Imprimir o guardar</button>
+      <a class="volver" href="/">Volver a la tienda</a>
+    </div>
+  </div>
+
+  <script>
+    const fix = s => { try { return decodeURIComponent(escape(s)); } catch { return s; } };
+    const cop = n => new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 2 }).format(n) .replace(/\s/g, '') + ' COP';
+    const franquicias = { VS: 'Visa', MC: 'Mastercard', AM: 'Amex', DC: 'Diners', PSE: 'PSE' };
+    const campo = (t, v) => `<div><small>${t}</small>${v ?? '-'}</div>`;
+
+    async function cargar() {
+      const ticket = document.getElementById('ticket');
+      const ref = new URLSearchParams(location.search).get('ref_payco');
+      if (!ref) { ticket.innerHTML = '<div class="estado">No se recibió ref_payco</div>'; return; }
+
+      try {
+        const r = await fetch('https://secure.epayco.co/validation/v1/reference/' + encodeURIComponent(ref)).then(r => r.json());
+        if (!r.success) { ticket.innerHTML = '<div class="estado">No se encontró la transacción</div>'; return; }
+        const d = r.data;
+
+        const mapa = {
+          'Aceptada': ['ok', '✓', 'Transacción aprobada'],
+          'Rechazada': ['bad', '✕', 'Transacción rechazada'],
+          'Fallida': ['bad', '✕', 'Transacción fallida'],
+          'Pendiente': ['pend', '!', 'Transacción pendiente']
+        };
+        const [cls, simbolo, titulo] = mapa[d.x_response] || ['pend', '?', d.x_response];
+        const fecha = (d.x_transaction_date || '').replace(' ', ' · ');
+        const tarjeta = d.x_cardnumber ? d.x_cardnumber : '';
+        const total = Number(d.x_amount);
+        const base = Number(d.x_amount_base) || total;
+
+        ticket.innerHTML = `
+          <div class="icono ${cls}">${simbolo}</div>
+          <div class="estado ${cls}">${titulo}</div>
+          <div class="ref">Referencia #${d.x_ref_payco}</div>
+          <div class="fecha">${fecha}</div>
+
+          <h4>Medio de pago</h4>
+          <div class="grid">
+            ${campo('Método de pago', (franquicias[d.x_franchise] || d.x_franchise) + ' ' + tarjeta)}
+            ${campo('Cuotas', d.x_fees || 1)}
+            ${campo('Autorización', d.x_approval_code)}
+            ${campo('Recibo', d.x_transaction_id)}
+            ${campo('Dirección IP', d.x_customer_ip)}
+            ${campo('Respuesta', fix(d.x_response_reason_text))}
+          </div>
+
+          <h4>Datos de la compra</h4>
+          <div class="grid">
+            ${campo('Referencia comercio', d.x_id_invoice)}
+            ${campo('Descripción', fix(d.x_description))}
+            ${campo('Subtotal', cop(base))}
+            ${campo('Valor total', cop(total))}
+          </div>`;
+      } catch (e) {
+        ticket.innerHTML = '<div class="estado">Error consultando la transacción</div>';
+      }
+    }
+    cargar();
+  </script>
+</body>
+</html>   
